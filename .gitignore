@@ -1,0 +1,5 @@
+bin/
+obj/
+_research/
+*.user
+sony-frames.log
