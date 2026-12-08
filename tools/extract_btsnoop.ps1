@@ -35,7 +35,7 @@ if (-not $OutFile) {
 Write-Host "打开: $zipPath" -ForegroundColor Cyan
 $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
 try {
-    $hits = $zip.Entries | Where-Object { $_.FullName -match 'btsnoop.*\.log$' -or $_.Name -match '^btsnoop' }
+    $hits = $zip.Entries | Where-Object { $_.FullName -match 'btsnoo[zp]' }
     if (-not $hits) {
         Write-Host "`n没有在 zip 里找到 btsnoop 抓包。可能原因：" -ForegroundColor Yellow
         Write-Host '  * 抓包开关在打报告前被关掉了（必须保持开启直到报告生成完毕）'
@@ -46,7 +46,7 @@ try {
         exit 2
     }
 
-    Write-Host "`n找到 $($hits.Count) 个候选：" -ForegroundColor Green
+    Write-Host "`n找到 $($hits.Count) 个候选（btsnoop / btsnooz 都算）：" -ForegroundColor Green
     $hits | Select-Object FullName, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } } | Format-Table -AutoSize
 
     # 取最大的那个：bugreport 有时会带一个空的早期日志
@@ -62,3 +62,4 @@ try {
 finally {
     $zip.Dispose()
 }
+

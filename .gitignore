@@ -3,3 +3,9 @@ obj/
 _research/
 *.user
 sony-frames.log
+
+capture*.zip
+btsnooz*.log
+_tmp/
+sony-frames.log
+test-btsnoop.log
