@@ -41,6 +41,7 @@ namespace WFMotion.UI
         private NumericUpDown _nudYawOff, _nudPitchOff, _nudRollOff;
         private NumericUpDown _nudYawScale, _nudPitchScale, _nudRollScale;
         private CheckBox _chkYawInv, _chkPitchInv, _chkRollInv;
+        private ComboBox _cbOrder;
         private NumericUpDown _nudSmoothing, _nudStationary, _nudDriftTau;
         private CheckBox _chkDrift;
         private CheckBox _chkBin, _chkJson;
@@ -173,7 +174,7 @@ namespace WFMotion.UI
             Controls.Add(gbPose);
 
             // ---- mapping
-            var gbMap = new GroupBox { Text = "字节映射（13 字节数据体的解算规则）", Left = rx, Top = 198, Width = w, Height = 200 };
+            var gbMap = new GroupBox { Text = "字节映射（13 字节数据体的解算规则）", Left = rx, Top = 198, Width = w, Height = 250 };
             gbMap.Controls.Add(new Label { Text = "数值类型", Left = 12, Top = 26, Width = 60 });
             _cbKind = new ComboBox { Left = 74, Top = 23, Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
             _cbKind.Items.AddRange(new object[] { "int16 小端", "int16 大端", "float32 小端" });
@@ -194,12 +195,19 @@ namespace WFMotion.UI
             _chkRollInv = new CheckBox { Text = "Roll 反向", Left = 214, Top = 96, Width = 90 };
             gbMap.Controls.AddRange(new Control[] { _chkYawInv, _chkPitchInv, _chkRollInv });
 
+            gbMap.Controls.Add(new Label { Text = "轴向排列", Left = 12, Top = 162, Width = 60 });
+            _cbOrder = new ComboBox { Left = 76, Top = 159, Width = 96, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cbOrder.Items.AddRange(new object[] { "ABC", "ACB", "BAC", "BCA", "CAB", "CBA" });
+            _cbOrder.SelectedIndex = 4;   // CAB = yaw←C, pitch←A, roll←B（XM5 实测）
+            gbMap.Controls.Add(_cbOrder);
+            gbMap.Controls.Add(new Label { Left = 186, Top = 162, Width = 250, ForeColor = Color.DimGray, Text = "A/B/C = 上面三个偏移对应的字段" });
+
             gbMap.Controls.Add(new Label
             {
                 Left = 12,
-                Top = 126,
+                Top = 190,
                 Width = 430,
-                Height = 60,
+                Height = 54,
                 ForeColor = Color.DimGray,
                 Text = "偏移 = 在 13 字节数据体里的起始位置（0 起算）。int16 时每个字段占 2 字节，float32 占 4 字节。\r\n" +
                        "把三个偏移分别指到「只随左右转变化」「只随抬头低头变化」「只随侧倾变化」的字段上，再按需改比例/反向。"
@@ -207,7 +215,7 @@ namespace WFMotion.UI
             Controls.Add(gbMap);
 
             // ---- output
-            var gbOut = new GroupBox { Text = "OpenTrack 输出", Left = rx, Top = 408, Width = w, Height = 150 };
+            var gbOut = new GroupBox { Text = "OpenTrack 输出", Left = rx, Top = 456, Width = w, Height = 140 };
             _chkBin = new CheckBox { Text = "二进制 UDP", Left = 12, Top = 26, Width = 100, Checked = true };
             _nudBinPort = Num(120, 23, 1, 65535, 4242);
             _chkJson = new CheckBox { Text = "JSON UDP", Left = 210, Top = 26, Width = 90 };
@@ -276,6 +284,8 @@ namespace WFMotion.UI
             _chkYawInv.Checked = _cfg.Map.YawInvert;
             _chkPitchInv.Checked = _cfg.Map.PitchInvert;
             _chkRollInv.Checked = _cfg.Map.RollInvert;
+            _cbOrder.SelectedItem = string.IsNullOrEmpty(_cfg.Map.ChannelOrder) ? "CAB" : _cfg.Map.ChannelOrder;
+            if (_cbOrder.SelectedIndex < 0) _cbOrder.SelectedIndex = 4;
             _nudSmoothing.Value = Clamp((decimal)_cfg.Smoothing, _nudSmoothing);
             _nudStationary.Value = Clamp((decimal)_cfg.StationaryDegPerSec, _nudStationary);
             _nudDriftTau.Value = Clamp((decimal)_cfg.DriftTau, _nudDriftTau);
@@ -305,6 +315,7 @@ namespace WFMotion.UI
             _cfg.Map.YawInvert = _chkYawInv.Checked;
             _cfg.Map.PitchInvert = _chkPitchInv.Checked;
             _cfg.Map.RollInvert = _chkRollInv.Checked;
+            _cfg.Map.ChannelOrder = (_cbOrder.SelectedItem as string) ?? "CAB";
             _cfg.Smoothing = (double)_nudSmoothing.Value;
             _cfg.StationaryDegPerSec = (double)_nudStationary.Value;
             _cfg.DriftTau = (double)_nudDriftTau.Value;
@@ -476,6 +487,7 @@ namespace WFMotion.UI
             _cfg.Map.YawInvert = _chkYawInv.Checked;
             _cfg.Map.PitchInvert = _chkPitchInv.Checked;
             _cfg.Map.RollInvert = _chkRollInv.Checked;
+            _cfg.Map.ChannelOrder = (_cbOrder.SelectedItem as string) ?? "CAB";
         }
 
         private void RefreshUi()
@@ -508,5 +520,6 @@ namespace WFMotion.UI
         }
     }
 }
+
 
 

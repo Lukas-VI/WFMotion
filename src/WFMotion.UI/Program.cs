@@ -29,6 +29,13 @@ namespace WFMotion.UI
                     Thread.Sleep(30);
                 }
                 form.Close();
+                try
+                {
+                    System.IO.File.WriteAllText(
+                        System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wfmotion-selftest.txt"),
+                        $"{form.GetType().Name} ok {DateTime.Now:HH:mm:ss}");
+                }
+                catch { }
                 return;
             }
 
@@ -36,3 +43,4 @@ namespace WFMotion.UI
         }
     }
 }
+

@@ -57,6 +57,7 @@ namespace WFMotion.UI
         private NumericUpDown _nudYawScale, _nudPitchScale, _nudRollScale;
         private NumericUpDown _nudMaxDeg, _nudSmooth;
         private CheckBox _chkYawInv, _chkPitchInv, _chkRollInv, _chkAutoFit;
+        private ComboBox _cbOrder;
         private Button _btnStart, _btnCenter;
         private DataGridView _grid;
         private Label _lblStatus, _lblHex;
@@ -157,7 +158,13 @@ namespace WFMotion.UI
             _nudSmooth = Num(226, 159, 0.02m, 1m, 0.18m, 2);
             gbMap.Controls.Add(_nudSmooth);
 
-            _chkAutoFit = new CheckBox { Text = "自动缩放（按实测幅度归一化）", Left = 12, Top = 192, Width = 260, ForeColor = Color.Gainsboro };
+            gbMap.Controls.Add(new Label { Text = "轴向排列", Left = 12, Top = 195, Width = 60, ForeColor = Color.Gainsboro });
+            _cbOrder = new ComboBox { Left = 76, Top = 192, Width = 96, DropDownStyle = ComboBoxStyle.DropDownList };
+            _cbOrder.Items.AddRange(new object[] { "ABC", "ACB", "BAC", "BCA", "CAB", "CBA" });
+            _cbOrder.SelectedIndex = 4;   // CAB: yaw←C, pitch←A, roll←B（XM5 实测）
+            gbMap.Controls.Add(_cbOrder);
+
+            _chkAutoFit = new CheckBox { Text = "自动缩放", Left = 186, Top = 192, Width = 100, ForeColor = Color.Gainsboro };
             gbMap.Controls.Add(_chkAutoFit);
 
             _btnCenter = new Button { Text = "回中", Left = 12, Top = 222, Width = 120, Height = 30 };
@@ -236,6 +243,8 @@ namespace WFMotion.UI
             _chkYawInv.Checked = _cfg.Map.YawInvert;
             _chkPitchInv.Checked = _cfg.Map.PitchInvert;
             _chkRollInv.Checked = _cfg.Map.RollInvert;
+            _cbOrder.SelectedItem = string.IsNullOrEmpty(_cfg.Map.ChannelOrder) ? "CAB" : _cfg.Map.ChannelOrder;
+            if (_cbOrder.SelectedIndex < 0) _cbOrder.SelectedIndex = 4;
         }
 
         private static decimal Clamp(decimal v, NumericUpDown n) => Math.Min(Math.Max(v, n.Minimum), n.Maximum);
@@ -253,6 +262,7 @@ namespace WFMotion.UI
             _cfg.Map.YawInvert = _chkYawInv.Checked;
             _cfg.Map.PitchInvert = _chkPitchInv.Checked;
             _cfg.Map.RollInvert = _chkRollInv.Checked;
+            _cfg.Map.ChannelOrder = (_cbOrder.SelectedItem as string) ?? "CAB";
         }
 
         // ---------------------------------------------------------------- run
@@ -351,6 +361,7 @@ namespace WFMotion.UI
                 map.YawInvert = _chkYawInv.Checked;
                 map.PitchInvert = _chkPitchInv.Checked;
                 map.RollInvert = _chkRollInv.Checked;
+                map.ChannelOrder = (_cbOrder.SelectedItem as string) ?? "CAB";
 
                 // frame[0] is the report id; the mapping offsets are relative to the data body
                 var body = frame.Length > 1 ? frame.Skip(1).ToArray() : frame;
@@ -483,4 +494,5 @@ namespace WFMotion.UI
         private void SetStatus(string s) => _barLabel.Text = s;
     }
 }
+
 

@@ -21,17 +21,28 @@ namespace WFMotion.UI
         public bool PitchInvert { get; set; }
         public bool RollInvert { get; set; }
 
+        /// <summary>
+        /// 三个字段到输出轴的排列，例如 "CAB" = yaw 取字段 C、pitch 取 A、roll 取 B。
+        /// 实测 XM5：yaw←C(偏移4)、pitch←A(偏移0)、roll←B(偏移2)，即 "CAB"。
+        /// </summary>
+        public string ChannelOrder { get; set; } = "CAB";
+
         /// <summary>Decodes one 13-byte body into yaw/pitch/roll degrees.</summary>
         public bool TryDecode(byte[] frame, out double yaw, out double pitch, out double roll)
         {
             yaw = pitch = roll = 0;
             if (frame == null || frame.Length < 7) return false;
-            if (!TryValue(frame, YawOffset, out double y)) return false;
-            if (!TryValue(frame, PitchOffset, out double p)) return false;
-            if (!TryValue(frame, RollOffset, out double r)) return false;
-            yaw = YawScale * y * (YawInvert ? -1 : 1);
-            pitch = PitchScale * p * (PitchInvert ? -1 : 1);
-            roll = RollScale * r * (RollInvert ? -1 : 1);
+            if (!TryValue(frame, YawOffset, out double a)) return false;
+            if (!TryValue(frame, PitchOffset, out double b)) return false;
+            if (!TryValue(frame, RollOffset, out double c)) return false;
+
+            double[] channels = { a, b, c };
+            string order = string.IsNullOrEmpty(ChannelOrder) || ChannelOrder.Length < 3 ? "ABC" : ChannelOrder.ToUpperInvariant();
+            int Index(char ch) => ch switch { 'B' => 1, 'C' => 2, _ => 0 };
+
+            yaw = YawScale * channels[Index(order[0])] * (YawInvert ? -1 : 1);
+            pitch = PitchScale * channels[Index(order[1])] * (PitchInvert ? -1 : 1);
+            roll = RollScale * channels[Index(order[2])] * (RollInvert ? -1 : 1);
             return true;
         }
 
@@ -107,4 +118,5 @@ namespace WFMotion.UI
         }
     }
 }
+
 

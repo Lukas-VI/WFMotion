@@ -115,3 +115,24 @@ src\WFMotion.UI\bin\Release\net8.0-windows10.0.19041.0\win-x64\wfmotion-ui.exe
 
 如果三个候选字段**全都**剧烈乱跳，说明当前 Feature 配置让传感器进了非姿态模式：回到调参台，把「Feature 填充」从 `FF` 改成 `00`（或其它值）重新开始，再观察字段检查表。
 
+---
+
+## 实测结论（WF-1000XM5，2026-12-08）
+
+| 项 | 实测值 |
+| --- | --- |
+| 通道 | 标准蓝牙 HID 传感器（Usage Page 0x20 / Usage 0xE1，Report ID 1） |
+| 速率 / 长度 | **25 Hz**，14 字节 = ReportID + 13 字节数据体 |
+| 数据体布局 | 3 个 **int16 小端**（偏移 0 / 2 / 4）+ 6 个 0 + 1 个计数器字节 |
+| 单位 | 约 **0.01°/单位** |
+| 轴排列 | **yaw←C(偏移4)、pitch←A(偏移0)、roll←B(偏移2)** → 即 `CAB` |
+| 使能 | 主机必须写 40 字节 Feature Report（Report ID 1，填充 `FF`）后设备才开始推报文 |
+
+命令行直接跑真机头追（输出与 PodMotion 相同的 OpenTrack 协议，`Ctrl+Shift+F11` 回中）：
+
+```powershell
+dotnet run --project src/WFMotion -- --source hid            # 默认 CAB / 0.01 / 偏移 0,2,4
+# 方向反了就加：  --hid-invert p
+# 幅度不对就改：  --hid-scales 0.01,0.01,0.01
+```
+

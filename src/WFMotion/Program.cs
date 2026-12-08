@@ -25,6 +25,21 @@ namespace WFMotion
                 "synthetic" => new SyntheticSource(opt.Hz),
                 "udp" => new UdpJsonSource(opt.UdpPort),
                 "sony" => new SonyRfcommSource(opt.DeviceHint, opt.FrameLog, opt.RfcommChannel),
+                "hid" => new SonyHidSource
+                {
+                    ReportId = opt.HidReportId,
+                    FeatureFill = opt.HidFeatureFill,
+                    Order = opt.HidOrder,
+                    OffsetA = opt.HidOffsets[0],
+                    OffsetB = opt.HidOffsets[1],
+                    OffsetC = opt.HidOffsets[2],
+                    ScaleYaw = opt.HidScales[0],
+                    ScalePitch = opt.HidScales[1],
+                    ScaleRoll = opt.HidScales[2],
+                    InvertYaw = opt.HidInvert.Contains('y'),
+                    InvertPitch = opt.HidInvert.Contains('p'),
+                    InvertRoll = opt.HidInvert.Contains('r')
+                },
                 _ => throw new ArgumentException("unknown --source")
             };
 
@@ -109,6 +124,12 @@ namespace WFMotion
             public string DeviceHint = "WF-1000";
             public string FrameLog = null;
             public int RfcommChannel = 30;
+            public byte HidReportId = 1;
+            public byte HidFeatureFill = 0xFF;
+            public string HidOrder = "CAB";
+            public int[] HidOffsets = { 0, 2, 4 };
+            public double[] HidScales = { 0.01, 0.01, 0.01 };
+            public string HidInvert = "";
             public bool ShowHelp;
 
             public static Options Parse(string[] args)
@@ -131,6 +152,24 @@ namespace WFMotion
                         case "--device": o.DeviceHint = Next(); break;
                         case "--frame-log": o.FrameLog = Next(); break;
                         case "--rfcomm-channel": int.TryParse(Next(), out o.RfcommChannel); break;
+                        case "--hid-report-id": byte.TryParse(Next(), out o.HidReportId); break;
+                        case "--hid-fill": byte.TryParse(Next(), System.Globalization.NumberStyles.HexNumber, null, out o.HidFeatureFill); break;
+                        case "--hid-order": o.HidOrder = Next().ToUpperInvariant(); break;
+                        case "--hid-offsets":
+                        {
+                            var parts = Next().Split(',');
+                            if (parts.Length == 3 && int.TryParse(parts[0], out int a) && int.TryParse(parts[1], out int b) && int.TryParse(parts[2], out int c))
+                                o.HidOffsets = new[] { a, b, c };
+                            break;
+                        }
+                        case "--hid-scales":
+                        {
+                            var parts = Next().Split(',');
+                            if (parts.Length == 3 && double.TryParse(parts[0], out double a) && double.TryParse(parts[1], out double b) && double.TryParse(parts[2], out double c))
+                                o.HidScales = new[] { a, b, c };
+                            break;
+                        }
+                        case "--hid-invert": o.HidInvert = Next().ToLowerInvariant(); break;
                         default:
                             Console.Error.WriteLine($"unknown option: {args[i]}");
                             o.ShowHelp = true;
@@ -147,7 +186,7 @@ WFMotion — 3-DOF head tracking for Windows, PodMotion-compatible UDP telemetry
 
 Usage: wfmotion [options]
 
-  --source <synthetic|udp|sony>  sensor source (default: synthetic)
+  --source <synthetic|udp|sony|hid>  sensor source (default: synthetic)
   --hz <n>                       synthetic source rate (default: 50)
   --udp-port <n>                 UDP JSON listen port for --source udp (default: 4244)
   --bin-port <n>                 OpenTrack binary output port (default: 4242)
@@ -156,6 +195,12 @@ Usage: wfmotion [options]
   --seconds <n>                  stop automatically after n seconds (0 = run forever)
   --device <substring>           Bluetooth name hint for --source sony (default: WF-1000)
   --rfcomm-channel <n>           Sony private RFCOMM channel to attach (default: 30)
+  --hid-report-id <n>            HID report id of the earbuds sensor (default: 1)
+  --hid-fill <hex>               feature-report fill byte that starts the stream (default: FF)
+  --hid-order <CAB|ABC|...>      which field feeds yaw/pitch/roll (default: CAB)
+  --hid-offsets <a,b,c>          byte offsets of the three int16 fields (default: 0,2,4)
+  --hid-scales <y,p,r>           units->degrees scale per axis (default: 0.01,0.01,0.01)
+  --hid-invert <ypr subset>       axes to flip, e.g. "p" or "yr" (default: none)
   --frame-log <path>             file for undecoded Sony frames (default: ./sony-frames.log)
   -h, --help                     show this help
 
@@ -165,3 +210,4 @@ Recenter with Ctrl+Shift+F11 at any time.
         }
     }
 }
+
