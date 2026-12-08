@@ -1,2 +1,2 @@
 @echo off
-start "" "%~dp0WFMotion.exe"
+start "" "%~dp0WFMotion\WFMotion.exe"
