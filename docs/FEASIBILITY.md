@@ -110,6 +110,13 @@ V/bluetooth: hidh_conn.cc: hidh_l2cif_data_ind [l2cap_cid=0x005a]
 
 所以下一步实验很明确：**让耳机的 HID 空闲出来给 PC**（关掉手机蓝牙或退出视频工具箱头追），再看 Windows 是否生成 HID 集合、`tools/HidProbe` 能否读到 25 Hz 的 13 字节报文。
 
+2026-12-08 15:50 实测（手机蓝牙已关闭、耳机仅连 PC、A2DP 正常）：
+- HID devnode 仍然 `ProblemCode 0 / ConfigFlags 0 / InstallState 0`，`LastArrivalDate = 15:34:56`（说明 Windows 确实重新枚举过），但 **`DEVPKEY_Device_Children` 依旧为空**，`HIDClass` 里没有 `VID_054C` 的集合 → `hidbth.sys` 启动了却没有建立 HID 通道。
+- 用 `BluetoothSetServiceState(HID UUID, ENABLE)` 想强制拉起该服务，返回 **87 (ERROR_INVALID_PARAMETER)** —— 这个 API 只对 RFCOMM 类服务有效。
+- 系统事件日志里没有 hidbth 的报错，说明它大概从未成功连上 HID 控制通道（0x11）。
+
+结论：需要在设备层面触发一次 HID 重新枚举（耳机放回仓取出，或 Windows 端删除设备重新配对，或设备管理器禁用/启用该"蓝牙 HID 设备"）。
+
 ---
 
 ## 3. 关键判断：索尼到底把不把姿态数据发出来？
@@ -156,3 +163,4 @@ OpenTrack 自带 `neuralnet` 追踪器。优点：不依赖耳机；缺点：CPU
 - **固件风险**：索尼固件升级可能改动私有协议；需按固件版本记录兼容性。
 - **保修/条款**：只做被动读取、不修改耳机状态，风险低；但逆向私有协议可能触及厂商条款，公开发布前请自行评估（PodMotion 也把 Apple 商标与免责声明写进了 README）。
 - **不要把“私有协议可用”当成既定事实**：本项目的默认交付物是“可用的头追管线 + 可插拔数据源”，而不是“已经破解的索尼协议”。
+
