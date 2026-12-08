@@ -109,7 +109,14 @@ namespace HidProbe
         private static int Main(string[] args)
         {
             int seconds = args.Length > 0 && int.TryParse(args[0], out int s) ? s : 5;
-            string filter = args.Length > 1 ? args[1] : null;
+            string filter = args.Length > 1 && args[1] != "-" ? args[1] : null;
+            string dumpFile = args.Length > 2 ? args[2] : null;
+            System.IO.StreamWriter dump = null;
+            if (dumpFile != null)
+            {
+                dump = new System.IO.StreamWriter(dumpFile, false) { AutoFlush = true };
+                dump.WriteLine($"# HidProbe dump {DateTime.Now:u} filter={filter}");
+            }
 
             HidD_GetHidGuid(out Guid hidGuid);
             IntPtr set = SetupDiGetClassDevs(ref hidGuid, IntPtr.Zero, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
@@ -143,7 +150,7 @@ namespace HidProbe
                 string desc = Describe(path);
                 if (filter != null && !path.Contains(filter, StringComparison.OrdinalIgnoreCase)
                                    && !desc.Contains(filter, StringComparison.OrdinalIgnoreCase)) continue;
-                var (frames, len, sample, rate) = Listen(path, seconds);
+                var (frames, len, sample, rate) = Listen(path, seconds, dump);
                 results.Add((path, desc, frames, sample, len, rate));
             }
 
@@ -166,7 +173,7 @@ namespace HidProbe
             return ids + "  " + path;
         }
 
-        private static (int frames, int len, string sample, double rate) Listen(string path, int seconds)
+        private static (int frames, int len, string sample, double rate) Listen(string path, int seconds, System.IO.StreamWriter dump = null)
         {
             using var h = CreateFile(path, GENERIC_READ | GENERIC_WRITE,
                                      FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero,
@@ -216,6 +223,12 @@ namespace HidProbe
                         for (int i = 0; i < Math.Min(got, 24); i++) sb.Append(buf[i].ToString("X2")).Append(' ');
                         sample = sb.ToString();
                     }
+                    if (dump != null)
+                    {
+                        var sb = new StringBuilder();
+                        for (int i = 0; i < got; i++) sb.Append(buf[i].ToString("X2")).Append(' ');
+                        dump.WriteLine($"{sw.Elapsed.TotalSeconds:F3} {got,3} {sb}");
+                    }
                 }
             }
 
@@ -235,4 +248,5 @@ namespace HidProbe
         private static extern bool ResetEvent(IntPtr h);
     }
 }
+
 
