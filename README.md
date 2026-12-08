@@ -84,4 +84,22 @@ tools/make_test_btsnoop.py 生成合成日志，自测上面的解析器
 
 Sony、WF-1000XM5 是 Sony Group Corporation 的商标。本项目为独立的开源传感器工具，与 Sony 无任何关联、未获其背书。仅做本机已配对设备的被动读取，不修改耳机固件或设置。
 
+---
+
+## 调参 / 校准台（WFMotion.UI）
+
+针对 WF-1000XM5 传感器通道做的图形化调试台，用来在「字节还没完全标定」的阶段快速试参数：
+
+```powershell
+dotnet run --project src/WFMotion.UI
+# 或直接运行编译好的程序
+src\WFMotion.UI\bin\Release\net8.0-windows10.0.19041.0\win-x64\wfmotion-ui.exe
+```
+
+左侧：数据源（Sony HID / UDP JSON / 合成测试）、原始报文十六进制、管线参数（平滑、静止阈值、漂移时间常数）、回中按钮、配置保存/重新载入。
+右侧：回中后的实时 Yaw/Pitch/Roll、**字节映射**（数值类型 int16 小端/大端、float32，三个字段偏移、比例、反向）、OpenTrack 输出开关与端口。
+
+**实测得到的默认值**（来自 25 Hz 抓取）：13 字节数据体里前 6 字节是 3 个 int16 小端量（偏移 0 / 2 / 4），量级约 0.01°/单位，所以默认缩放填 0.01；第 13 字节是 1/2 递增的计数器。哪个字段对应 Yaw/Pitch/Roll 仍需用单轴动作在界面里比对（只转头 / 只抬头），确认后勾反向、微调比例即可。
+
+配置文件：`%APPDATA%\WFMotion\ui-config.json`
 
