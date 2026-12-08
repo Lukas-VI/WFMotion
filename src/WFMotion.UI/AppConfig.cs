@@ -25,6 +25,8 @@ namespace WFMotion.UI
         public double DisplaySmoothing { get; set; } = 0.15;
         /// <summary>死区（°）：小于该角度一律归零，用来压掉静止抖动。</summary>
         public double Deadband { get; set; } = 0.25;
+        /// <summary>漂移补偿时间常数（秒）：估计并扣除缓慢漂移，0 表示关闭。</summary>
+        public double DriftTau { get; set; } = 20.0;
         /// <summary>按实测幅度归一化，先看形状后调标定。</summary>
         public bool AutoScale { get; set; }
 
@@ -79,3 +81,4 @@ namespace WFMotion.UI
         }
     }
 }
+

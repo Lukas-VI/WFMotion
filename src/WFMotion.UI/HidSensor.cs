@@ -111,11 +111,18 @@ namespace WFMotion.UI
             }
 
             DevicePath = match.path;
-            _handle = CreateFile(match.path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                 IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
-            if (_handle.IsInvalid)
+            int lastErr = 0;
+            for (int attempt = 0; attempt < 5; attempt++)
             {
-                error = $"打开 HID 设备失败 (err={Marshal.GetLastWin32Error()})";
+                _handle = CreateFile(match.path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                     IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, IntPtr.Zero);
+                if (!_handle.IsInvalid) break;
+                lastErr = Marshal.GetLastWin32Error();
+                System.Threading.Thread.Sleep(200);
+            }
+            if (_handle == null || _handle.IsInvalid)
+            {
+                error = $"打开 HID 设备失败 (err={lastErr})。可能被另一个 WFMotion 实例占用——请关掉其它实例后重试。";
                 LastError = error;
                 return false;
             }
@@ -170,3 +177,4 @@ namespace WFMotion.UI
         public void Dispose() => Stop();
     }
 }
+

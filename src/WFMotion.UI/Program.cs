@@ -68,7 +68,7 @@ namespace WFMotion.UI
 
                 if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
                 {
-                    using var form = new MainWindow();
+                    using var form = new MainWindow(args.Any(a => a.Equals("--autostart", StringComparison.OrdinalIgnoreCase)));
                     Trace("selftest: ctor ok");
                     form.Show();
                     var until = DateTime.UtcNow.AddSeconds(2);
@@ -97,5 +97,7 @@ namespace WFMotion.UI
         }
     }
 }
+
+
 
 

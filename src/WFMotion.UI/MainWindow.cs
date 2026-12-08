@@ -32,7 +32,12 @@ namespace WFMotion.UI
         private double _rate, _rateStartT = -1;
         private int _rateFrames;
         private double _rawYaw, _rawPitch, _rawRoll;   // 未平滑
-        private double _yaw, _pitch, _roll;            // 显示用（平滑 + 死区）
+        private double _yaw, _pitch, _roll;            // 显示用（已减参考 + 平滑 + 死区）
+        private double _absYaw, _absPitch, _absRoll;   // 本帧的绝对解算值（未减参考）
+        private double _refYaw, _refPitch, _refRoll;   // 回中参考
+        private double _lpYaw, _lpPitch, _lpRoll;      // 慢速低通（估计漂移）
+        private double _lpT = -1;
+        private bool _hasRef;
         private bool _alive;
 
         // 自动缩放用的实测幅度
@@ -41,7 +46,7 @@ namespace WFMotion.UI
         private double _minC = double.MaxValue, _maxC = double.MinValue;
 
         private Panel _canvas;
-        private NumericUpDown _nudSens, _nudFov, _nudSmooth, _nudDead;
+        private NumericUpDown _nudSens, _nudFov, _nudSmooth, _nudDead, _nudDrift;
         private CheckBox _chkAuto, _chkInvYaw, _chkInvRoll, _chkInvPitch;
         private CheckBox _chkBin, _chkJson;
         private NumericUpDown _nudBinPort, _nudJsonPort;
@@ -51,8 +56,11 @@ namespace WFMotion.UI
 
         private OpenTrackUdp _out;
 
-        public MainWindow()
+        private readonly bool _autoStart;
+
+        public MainWindow(bool autoStart = false)
         {
+            _autoStart = autoStart;
             _cfg = AppConfig.Load();
 
             Text = "WFMotion — Sony WF-1000XM5 头追控制台";
@@ -78,6 +86,7 @@ namespace WFMotion.UI
                 BringToFront();
                 TopMost = false;
                 SetBar(_hid == null ? "就绪：点「开始」读取耳机传感器" : "运行中");
+                if (_autoStart) _btnRun.PerformClick();
             };
         }
 
@@ -102,7 +111,7 @@ namespace WFMotion.UI
             _btnRec = Btn("录制 CSV", 360, 484, 112, (_, __) => ToggleRecord());
 
             // ---------------- 体验设置
-            var gbFeel = new GroupBox { Text = "体验设置", Left = 644, Top = 10, Width = 340, Height = 216, ForeColor = Color.Gainsboro };
+            var gbFeel = new GroupBox { Text = "体验设置（轴映射已固定：yaw←C / pitch←A / roll←B）", Left = 644, Top = 10, Width = 340, Height = 216, ForeColor = Color.Gainsboro };
             gbFeel.Controls.Add(Lbl("灵敏度", 12, 30));
             _nudSens = Num(78, 27, 0.1m, 10m, 1.0m, 2);
             gbFeel.Controls.Add(_nudSens);
@@ -120,24 +129,27 @@ namespace WFMotion.UI
             _nudDead = Num(96, 129, 0m, 10m, 0.25m, 2);
             gbFeel.Controls.Add(_nudDead);
 
-            _chkAuto = new CheckBox { Text = "自动缩放", Left = 12, Top = 164, Width = 96, ForeColor = Color.Gainsboro };
+            gbFeel.Controls.Add(Lbl("漂移补偿 s", 12, 164));
+            _nudDrift = Num(96, 161, 0m, 120m, 20m, 0);
+            gbFeel.Controls.Add(_nudDrift);
+
+            _chkAuto = new CheckBox { Text = "自动缩放", Left = 196, Top = 166, Width = 96, ForeColor = Color.Gainsboro };
             gbFeel.Controls.Add(_chkAuto);
 
-            _chkInvYaw = new CheckBox { Text = "Yaw 反向", Left = 112, Top = 164, Width = 96, ForeColor = Color.Gainsboro };
+            _chkInvYaw = new CheckBox { Text = "Yaw 反向", Left = 112, Top = 190, Width = 96, ForeColor = Color.Gainsboro };
             gbFeel.Controls.Add(_chkInvYaw);
-            _chkInvRoll = new CheckBox { Text = "Roll 反向", Left = 212, Top = 164, Width = 96, ForeColor = Color.Gainsboro };
+            _chkInvRoll = new CheckBox { Text = "Roll 反向", Left = 212, Top = 190, Width = 96, ForeColor = Color.Gainsboro };
             gbFeel.Controls.Add(_chkInvRoll);
-            _chkInvPitch = new CheckBox { Text = "Pitch 反向", Left = 12, Top = 188, Width = 96, ForeColor = Color.Gainsboro };
+            _chkInvPitch = new CheckBox { Text = "Pitch 反向", Left = 12, Top = 190, Width = 96, ForeColor = Color.Gainsboro };
             gbFeel.Controls.Add(_chkInvPitch);
 
             gbFeel.Controls.Add(new Label
             {
-                Left = 112,
-                Top = 190,
-                Width = 216,
-                Height = 20,
-                ForeColor = Color.DimGray,
-                Text = "轴映射已固定（yaw←C / pitch←A / roll←B）"
+                Left = 320,
+                Top = 192,
+                Width = 10,
+                Height = 10,
+                Text = ""
             });
             Controls.Add(gbFeel);
 
@@ -208,6 +220,7 @@ namespace WFMotion.UI
             _nudFov.Value = Clamp((decimal)_cfg.FieldOfView, _nudFov);
             _nudSmooth.Value = Clamp((decimal)_cfg.DisplaySmoothing, _nudSmooth);
             _nudDead.Value = Clamp((decimal)_cfg.Deadband, _nudDead);
+            _nudDrift.Value = Clamp((decimal)_cfg.DriftTau, _nudDrift);
             _chkAuto.Checked = _cfg.AutoScale;
             _chkInvYaw.Checked = _cfg.InvertYaw;
             _chkInvPitch.Checked = _cfg.InvertPitch;
@@ -226,6 +239,7 @@ namespace WFMotion.UI
             _cfg.FieldOfView = (double)_nudFov.Value;
             _cfg.DisplaySmoothing = (double)_nudSmooth.Value;
             _cfg.Deadband = (double)_nudDead.Value;
+            _cfg.DriftTau = (double)_nudDrift.Value;
             _cfg.AutoScale = _chkAuto.Checked;
             _cfg.InvertYaw = _chkInvYaw.Checked;
             _cfg.InvertPitch = _chkInvPitch.Checked;
@@ -260,6 +274,7 @@ namespace WFMotion.UI
         // ---------------------------------------------------------------- run
         private void ToggleRun()
         {
+            Log("ToggleRun entered, hid=" + (_hid != null));
             if (_hid != null) { Stop(); return; }
 
             Collect();
@@ -273,12 +288,14 @@ namespace WFMotion.UI
 
             if (!hid.Start(out string err))
             {
+                Log("Start failed: " + err);
                 MessageBox.Show(this, err, "读不到耳机传感器", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 SetBar("启动失败");
                 return;
             }
 
             _hid = hid;
+            Log($"HID started, enabled={hid.Enabled}, path={hid.DevicePath}");
             _btnRun.Text = "停止";
             SetBar(hid.Enabled ? "运行中：25 Hz 头姿 → OpenTrack" : "已连接，但 Feature 写入失败（可能不会推报文）");
         }
@@ -302,6 +319,10 @@ namespace WFMotion.UI
 
         private void Recenter()
         {
+            _refYaw = _absYaw;
+            _refPitch = _absPitch;
+            _refRoll = _absRoll;
+            _hasRef = true;
             _yaw = _pitch = _roll = 0;
             _rawYaw = _rawPitch = _rawRoll = 0;
             _minA = _minB = _minC = double.MaxValue;
@@ -344,6 +365,29 @@ namespace WFMotion.UI
                 double pitch = a * scale * (_chkInvPitch.Checked ? -1 : 1);
                 double roll = b * scale * (_chkInvRoll.Checked ? -1 : 1);
 
+                // 慢速低通估计漂移（不动时把直流分量吃掉），时间常数 0 = 关闭
+                double tau = (double)_nudDrift.Value;
+                if (tau > 0.5)
+                {
+                    double dt = _lpT < 0 ? 0.04 : Math.Max(0.001, Math.Min(0.5, t - _lpT));
+                    double k = dt / tau;
+                    _lpYaw += (yaw - _lpYaw) * k;
+                    _lpPitch += (pitch - _lpPitch) * k;
+                    _lpRoll += (roll - _lpRoll) * k;
+                }
+                _lpT = t;
+                yaw -= _lpYaw;
+                pitch -= _lpPitch;
+                roll -= _lpRoll;
+
+                _absYaw = yaw; _absPitch = pitch; _absRoll = roll;
+                if (!_hasRef) { _refYaw = yaw; _refPitch = pitch; _refRoll = roll; _hasRef = true; }
+
+                // 相对回中参考（yaw 折到 ±180）
+                yaw = Wrap180(yaw - _refYaw);
+                pitch -= _refPitch;
+                roll -= _refRoll;
+
                 double db = (double)_nudDead.Value;
                 if (Math.Abs(yaw) < db) yaw = 0;
                 if (Math.Abs(pitch) < db) pitch = 0;
@@ -360,7 +404,23 @@ namespace WFMotion.UI
                 _roll += (_rawRoll - _roll) * alpha;
 
                 _csv?.WriteLine($"{t:F3},{a},{b},{c},{yaw:F3},{pitch:F3},{roll:F3}");
+
+                if (_frames == 1) Log($"first frame len={frame.Length}; out={(_out != null)}; scale={scale:F4}");
+                // 输出给 OpenTrack（与 PodMotion 相同：48 字节 double[6] = [0,0,0,yaw,pitch,roll]）
+                if (_out != null)
+                {
+                    var q = Quat.FromEulerDeg(_yaw, _pitch, _roll);
+                    try { _out.Send(new Euler(_yaw, _pitch, _roll), q, q, t * 1000.0, _frames, "sony-hid", _rate); }
+                    catch (Exception ex) { if (_frames < 3) Log("send failed: " + ex.Message); }
+                }
             }
+        }
+
+        private static double Wrap180(double deg)
+        {
+            while (deg > 180) deg -= 360;
+            while (deg < -180) deg += 360;
+            return deg;
         }
 
         private void TrackStats(double a, double b, double c)
@@ -472,9 +532,29 @@ namespace WFMotion.UI
             _canvas.Invalidate();
         }
 
+        private static readonly string RunLog = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WFMotion", "run.log");
+
+        private static void Log(string s)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(RunLog));
+                File.AppendAllText(RunLog, $"[{DateTime.Now:HH:mm:ss.fff}] {s}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
         private void SetBar(string s) => _bar.Text = s;
     }
 }
+
+
+
+
+
+
+
 
 
 
