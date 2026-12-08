@@ -70,14 +70,20 @@ namespace RfcommChanProbe
 
             foreach (var chText in args[1].Split(','))
             {
+                if (Guid.TryParse(chText, out var uuid))
+                {
+                    Console.WriteLine($"\n===== service {uuid} =====");
+                    Probe(addr, 0, seconds, uuid);
+                    continue;
+                }
                 if (!int.TryParse(chText, out int ch)) continue;
                 Console.WriteLine($"\n===== channel {ch} =====");
-                Probe(addr, (uint)ch, seconds);
+                Probe(addr, (uint)ch, seconds, Guid.Empty);
             }
             return 0;
         }
 
-        private static void Probe(ulong addr, uint channel, int seconds)
+        private static void Probe(ulong addr, uint channel, int seconds, Guid uuid)
         {
             IntPtr sock = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
             if (sock == (IntPtr)(-1)) { Console.WriteLine($"  socket failed wsa={WSAGetLastError()}"); return; }
@@ -86,7 +92,7 @@ namespace RfcommChanProbe
             {
                 addressFamily = AF_BTH,
                 btAddr = addr,
-                serviceClassId = Guid.Empty,
+                serviceClassId = uuid,
                 port = channel
             };
             int len = Marshal.SizeOf<SOCKADDR_BTH>();
@@ -165,3 +171,4 @@ namespace RfcommChanProbe
         };
     }
 }
+

@@ -85,6 +85,31 @@ XM5 只广播 12 条 SDP 记录：A2DP Sink/Source、AVRCP、Handsfree、Headset
 - **A. PC 直连该通道**：`0x007b` 的载荷首字节 `0xA1` 若按 RFCOMM 地址字段解释 = `DLCI 40 = 服务器通道 20`，而通道 20 **不在 XM5 的 SDP 广播列表里**，所以查询式客户端永远连不上它；需要按通道号盲连（`tools/RfcommChanProbe`）。
 - **B. 拿完整抓包**：让「打开蓝牙数据包日志」真正生效并重启蓝牙栈，使 bugreport 里出现完整 `btsnoop_hci.log`。
 
+### 2.5 突破：那条 25 Hz 流是标准 HID 输入报文
+
+手机侧的 `logcat`（蓝牙栈 verbose）直接给出了答案：
+
+```
+V/l2c_csm : l2c_csm_open: LCID: 0x005a st: OPEN evt: L2CEVT_L2CAP_DATA(0x14) psm: BT_PSM_HIDI(0x0013)
+V/bluetooth: hidh_conn.cc: hidh_l2cif_data_ind [l2cap_cid=0x005a]
+```
+
+- `0x0013` = **HID Interrupt 通道**，`hidh_` = Android 的 **HID Host** 角色。
+- 载荷首字节 `0xA1` = HID 事务头（DATA | Input Report），`0x01` = **Report ID 1**，后面 13 字节 = 报告体。
+- 也就是说：**耳机把自己当成一个标准蓝牙 HID 设备在发头姿**，25 Hz、`A1 <reportId> <13B>`。
+
+这条结论把项目的难度从"逆向私有 PSM"降到"读一个 HID 输入报文"——Windows 原生支持（`hidbth.sys` + HID API），**不需要 PodMotion 那套 WinUSB/usbip/驱动改造**。
+
+本机 Windows 侧的现状（已核实）：
+
+| 检查项 | 结果 |
+| --- | --- |
+| 是否绑定 HID 配置 | 是：`BTHENUM\{00001124-…}_VID&0002054C_PID&0E63\…AC800A1000DB_C00000000`（VID `0x054C` = Sony），Status OK，ProblemCode 0，服务 `HidBth` |
+| 是否生成 HID 集合（可从用户态 `ReadFile` 读） | **否**：该 devnode 没有任何子节点，36 个 HID 接口里也没有它的 |
+| 推测原因 | HID 通道同时只能由一个主机占用，而**现在占用者是手机**（25 Hz 报文正发往手机） |
+
+所以下一步实验很明确：**让耳机的 HID 空闲出来给 PC**（关掉手机蓝牙或退出视频工具箱头追），再看 Windows 是否生成 HID 集合、`tools/HidProbe` 能否读到 25 Hz 的 13 字节报文。
+
 ---
 
 ## 3. 关键判断：索尼到底把不把姿态数据发出来？
