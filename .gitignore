@@ -1,11 +1,11 @@
 bin/
 obj/
+dist/
+_tmp/
 _research/
 *.user
 sony-frames.log
-
-capture*.zip
 btsnooz*.log
-_tmp/
-sony-frames.log
+btsnoop*.log
+capture*.zip
 test-btsnoop.log

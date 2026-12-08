@@ -1,0 +1,15 @@
+WFMotion — Sony WF-1000XM5 头追（Windows）
+
+1) 双击 WFMotion.exe
+2) 点「开始」：出现 25 Hz 帧率和红色注视点
+3) 进 OpenTrack：Input = "UDP over network"，端口 4242，Output = freetrack 2.0 / TrackIR
+4) 回中：界面「回中」按钮；游戏里如需热键，建议在 OpenTrack 里绑一个
+5) 手感：灵敏度 / 显示平滑 / 死区 / 视野半径；调好点「保存设置」
+
+首次使用若提示「读不到耳机传感器」，请看 README 的"一次性准备"三条：
+   · 耳机在 Windows 里删除设备后重新配对（让系统重建 HID 集合）
+   · 设备管理器里把「HID 自定义传感器」的驱动改成「符合 HID 标准的设备」
+   · 确认耳机已连接、戴着不动也能看到帧率
+
+设置文件：%APPDATA%\WFMotion\config.json
+录制数据：文档\WFMotion\*.csv

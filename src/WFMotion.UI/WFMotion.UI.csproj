@@ -1,17 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
-    <AssemblyName>wfmotion-ui</AssemblyName>
+    <AssemblyName>WFMotion</AssemblyName>
     <RootNamespace>WFMotion.UI</RootNamespace>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <SatelliteResourceLanguages>en;zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\WFMotion\WFMotion.csproj" />
+    <!-- 只借用姿态数学与 OpenTrack 输出，避免把 WinRT / RFCOMM 那套一起打进来 -->
+    <Compile Include="..\WFMotion\Pose.cs" Link="Shared\Pose.cs" />
+    <Compile Include="..\WFMotion\Output\OpenTrackUdp.cs" Link="Shared\OpenTrackUdp.cs" />
   </ItemGroup>
 </Project>

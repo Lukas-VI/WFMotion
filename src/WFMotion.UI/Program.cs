@@ -12,15 +12,9 @@ namespace WFMotion.UI
         {
             ApplicationConfiguration.Initialize();
 
-            bool selftest = args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
-            bool gaze = args.Any(a => a.Equals("--gaze", StringComparison.OrdinalIgnoreCase));
-
-            Func<Form> factory = gaze ? () => new GazeForm() : () => new MainForm();
-
-            if (selftest)
+            if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
             {
-                // build the window, pump messages briefly, exit 0 -> lets CI check the UI boots
-                using var form = factory();
+                using var form = new MainWindow();
                 form.Show();
                 var until = DateTime.UtcNow.AddSeconds(2);
                 while (DateTime.UtcNow < until)
@@ -33,14 +27,13 @@ namespace WFMotion.UI
                 {
                     System.IO.File.WriteAllText(
                         System.IO.Path.Combine(System.IO.Path.GetTempPath(), "wfmotion-selftest.txt"),
-                        $"{form.GetType().Name} ok {DateTime.Now:HH:mm:ss}");
+                        "MainWindow ok " + DateTime.Now.ToString("HH:mm:ss"));
                 }
                 catch { }
                 return;
             }
 
-            Application.Run(factory());
+            Application.Run(new MainWindow());
         }
     }
 }
-

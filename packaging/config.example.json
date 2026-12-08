@@ -1,0 +1,17 @@
+{
+  "ReportId": 1,
+  "FeatureFill": 255,
+  "SonyVid": 1356,
+  "Sensitivity": 1.0,
+  "FieldOfView": 45.0,
+  "DisplaySmoothing": 0.15,
+  "Deadband": 0.25,
+  "AutoScale": false,
+  "InvertYaw": true,
+  "InvertPitch": false,
+  "InvertRoll": true,
+  "OutputBinary": true,
+  "OutputJson": false,
+  "BinPort": 4242,
+  "JsonPort": 4243
+}
