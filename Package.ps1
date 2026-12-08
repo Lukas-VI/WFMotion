@@ -25,9 +25,11 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
 
 Write-Host '>> publish' -ForegroundColor Cyan
+# 不用单文件打包：单文件首次运行要解压原生库，双击后可能好几秒没有任何反应；
+# 目录形式启动是即时的，解压出来直接双击 WFMotion.exe 即可。
 dotnet publish (Join-Path $root 'src\WFMotion.UI') `
     -c $Configuration -r $Runtime --self-contained true `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none `
+    -p:PublishSingleFile=false -p:DebugType=none `
     -o $out
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
@@ -41,3 +43,4 @@ Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -CompressionLe
 
 $info = Get-Item $zip
 Write-Host ("完成: {0} ({1:N1} MB)" -f $info.FullName, ($info.Length / 1MB)) -ForegroundColor Green
+

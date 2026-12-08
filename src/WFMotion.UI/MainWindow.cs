@@ -69,6 +69,16 @@ namespace WFMotion.UI
             _timer.Tick += (_, __) => Tick();
             _timer.Start();
             FormClosing += (_, __) => Shutdown();
+
+            // 双击启动后把窗口顶到最前：有时它会被其它窗口挡住，看起来像"没打开"
+            Shown += (_, __) =>
+            {
+                TopMost = true;
+                Activate();
+                BringToFront();
+                TopMost = false;
+                SetBar(_hid == null ? "就绪：点「开始」读取耳机传感器" : "运行中");
+            };
         }
 
         // ------------------------------------------------------------------ UI
@@ -465,5 +475,6 @@ namespace WFMotion.UI
         private void SetBar(string s) => _bar.Text = s;
     }
 }
+
 
 
