@@ -12,11 +12,15 @@ namespace WFMotion.UI
         {
             ApplicationConfiguration.Initialize();
 
-            // --selftest: build the window, pump a few messages, exit with 0.
-            // Lets CI / the console verify the UI comes up without leaving a window open.
-            if (args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase)))
+            bool selftest = args.Any(a => a.Equals("--selftest", StringComparison.OrdinalIgnoreCase));
+            bool gaze = args.Any(a => a.Equals("--gaze", StringComparison.OrdinalIgnoreCase));
+
+            Func<Form> factory = gaze ? () => new GazeForm() : () => new MainForm();
+
+            if (selftest)
             {
-                using var form = new MainForm();
+                // build the window, pump messages briefly, exit 0 -> lets CI check the UI boots
+                using var form = factory();
                 form.Show();
                 var until = DateTime.UtcNow.AddSeconds(2);
                 while (DateTime.UtcNow < until)
@@ -25,11 +29,10 @@ namespace WFMotion.UI
                     Thread.Sleep(30);
                 }
                 form.Close();
-                Console.WriteLine("selftest ok");
                 return;
             }
 
-            Application.Run(new MainForm());
+            Application.Run(factory());
         }
     }
 }
