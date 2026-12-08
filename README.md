@@ -4,9 +4,13 @@
 
 灵感与输出协议来自 [PodMotion](https://github.com/BourbonJin/PodMotion)（AirPods 版）。WFMotion 复用它的思路与 UDP 契约，但把“传感器是谁”做成了可插拔的数据源。
 
-> ⚠️ **状态：M0 侦察完成，M1 判决性实验待做。**
-> 现在的代码是**可运行的管线 + 可插拔数据源**：`synthetic` 与 `udp` 数据源已验证可用并驱动 OpenTrack 协议；`sony` 数据源完成了 RFCOMM 连接与帧落盘，但**姿态解码尚未完成**——因为索尼没有公开 WF-1000XM5 的私有协议，而且我们还需要一个实测抓包来判断耳机到底会不会把头姿数据发出来。
-> 详细的技术判断见 **[docs/FEASIBILITY.md](docs/FEASIBILITY.md)**，架构见 **[docs/DESIGN.md](docs/DESIGN.md)**。
+> ⚠️ **状态：M0 侦察完成，E1 已通过，等 E2 手机抓包。**
+>
+> - ✅ 已实测：**PC 端无需索尼 App 就能连上 XM5 的私有 RFCOMM 通道并收到明文报文**（通道 9 有 273 字节设备列表报文 @1.8 Hz，通道 30 有心跳 `FF 55 02 00 EE 10`）。这说明索尼私有协议至少是**开放、非鉴权**的 —— 这是复刻 PodMotion 的关键前提。
+> - ❌ 还没拿到：闲置状态下**没有高频姿态流**，头追极可能是"订阅式"，需要 Sound Connect 发出的使能命令 → E2 手机抓包。
+> - ✅ 管线本体可用：`synthetic` 与 `udp` 数据源已验证能驱动 OpenTrack 协议；`sony` 数据源已完成连接与帧落盘，`TryDecodePose()` 等待抓包结果填入。
+>
+> 技术判断见 **[docs/FEASIBILITY.md](docs/FEASIBILITY.md)**，架构见 **[docs/DESIGN.md](docs/DESIGN.md)**。
 
 ---
 
@@ -59,7 +63,9 @@ src/WFMotion/           主程序（姿态管线、回中热键、双协议输�
   Output/OpenTrackUdp.cs
   Hotkey.cs
 tools/BtProbe           SDP / BLE 侦察（证据采集）
-tools/SonyLinkProbe     逐通道 RFCOMM 连接 + MDR 探针 + 回包记录
+tools/SonyLinkProbe     scan/watch 两种模式：逐通道连接、按通道长时间观察帧率
+tools/analyze_btsnoop.py 解析手机 HCI snoop 日志，按 DLCI 排帧率，找出姿态流
+tools/make_test_btsnoop.py 生成合成日志，自测上面的解析器
 ```
 
 ---
@@ -76,3 +82,4 @@ tools/SonyLinkProbe     逐通道 RFCOMM 连接 + MDR 探针 + 回包记录
 ## 免责声明
 
 Sony、WF-1000XM5 是 Sony Group Corporation 的商标。本项目为独立的开源传感器工具，与 Sony 无任何关联、未获其背书。仅做本机已配对设备的被动读取，不修改耳机固件或设置。
+

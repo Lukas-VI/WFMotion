@@ -3,232 +3,328 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.Rfcomm;
 using Windows.Devices.Enumeration;
+using Windows.Networking.Sockets;
+using Windows.Storage.Streams;
 
 namespace SonyLinkProbe
 {
     /// <summary>
-    /// Probes every vendor RFCOMM service the paired Sony earbuds advertise.
-    /// Opens a Winsock AF_BTH stream socket per service UUID (two resolution
-    /// strategies: by SDP service class GUID, then by raw RFCOMM channel),
-    /// listens passively, then sends one MDR-v1-shaped frame and logs replies.
+    /// Explores the private RFCOMM services that Sony sound products publish.
+    ///
+    ///   scan  : connect to every service, note which ones answer, send one MDR probe frame
+    ///   watch : sit on one service for N seconds and tally the frames by MDR data type,
+    ///           so a periodic (10-100 Hz) stream - the signature of a pose feed - stands out
+    ///
+    /// Usage:
+    ///   SonyLinkProbe scan [passiveMs] [sendProbe|nosend]
+    ///   SonyLinkProbe watch [seconds] [uuidSubstring|channel]
     /// </summary>
     internal static class Program
     {
-        private const int AF_BTH = 32;
-        private const int SOCK_STREAM = 1;
-        private const int BTHPROTO_RFCOMM = 3;
-
-        [StructLayout(LayoutKind.Explicit, Size = 40)]
-        private struct SOCKADDR_BTH
-        {
-            [FieldOffset(0)] public ushort addressFamily;
-            [FieldOffset(8)] public ulong btAddr;
-            [FieldOffset(16)] public Guid serviceClassId;
-            [FieldOffset(32)] public uint port;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct WSADATA
-        {
-            public ushort wVersion, wHighVersion;
-            public IntPtr szDescription, szSystemStatus;
-            public ushort iMaxSockets, iMaxUdpDg;
-            public IntPtr lpVendorInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct TIMEVAL { public int tv_sec; public int tv_usec; }
-
-        [DllImport("ws2_32.dll", CharSet = CharSet.Ansi)]
-        private static extern int WSAStartup(ushort wVersionRequested, out WSADATA lpWSAData);
-        [DllImport("ws2_32.dll")]
-        private static extern int WSACleanup();
-        [DllImport("ws2_32.dll")]
-        private static extern IntPtr socket(int af, int type, int protocol);
-        [DllImport("ws2_32.dll")]
-        private static extern int connect(IntPtr s, IntPtr name, int namelen);
-        [DllImport("ws2_32.dll")]
-        private static extern int send(IntPtr s, byte[] buf, int len, int flags);
-        [DllImport("ws2_32.dll")]
-        private static extern int recv(IntPtr s, byte[] buf, int len, int flags);
-        [DllImport("ws2_32.dll")]
-        private static extern int closesocket(IntPtr s);
-        [DllImport("ws2_32.dll")]
-        private static extern int WSAGetLastError();
-        [DllImport("ws2_32.dll")]
-        private static extern int select(int nfds, IntPtr readfds, IntPtr writefds, IntPtr exceptfds, ref TIMEVAL timeout);
-
         private static readonly StringBuilder Log = new StringBuilder();
         private static void W(string s) { Console.WriteLine(s); Log.AppendLine(s); }
 
         private static async Task<int> Main(string[] args)
         {
-            int passiveMs = args.Length > 0 && int.TryParse(args[0], out int a) ? a : 2500;
-            bool doSend = !(args.Length > 1 && args[1] == "nosend");
-            string only = args.Length > 2 ? args[2] : null; // optional UUID substring filter
+            string mode = args.Length > 0 ? args[0] : "scan";
+            string outPath = Path.Combine(AppContext.BaseDirectory, $"sonyprobe-{DateTime.Now:yyyyMMdd-HHmmss}.log");
 
-            W($"=== SonyLinkProbe {DateTime.Now:u} (passive={passiveMs}ms send={doSend} filter={only ?? "*"}) ===");
-            WSAStartup(0x202, out _);
-
-            BluetoothDevice dev = null;
-            var selector = BluetoothDevice.GetDeviceSelectorFromPairingState(true);
-            foreach (var info in await DeviceInformation.FindAllAsync(selector))
+            try
             {
-                BluetoothDevice d = null;
-                try { d = await BluetoothDevice.FromIdAsync(info.Id); } catch { }
-                if (d?.Name != null && d.Name.Contains("WF-1000", StringComparison.OrdinalIgnoreCase)) { dev = d; break; }
+                if (mode == "watch")
+                {
+                    int seconds = args.Length > 1 && int.TryParse(args[1], out int s) ? s : 10;
+                    string which = args.Length > 2 ? args[2] : "30";
+                    await Watch(seconds, which);
+                }
+                else
+                {
+                    int passiveMs = args.Length > 1 && int.TryParse(args[1], out int a) ? a : 4000;
+                    bool doSend = !(args.Length > 2 && args[2] == "nosend");
+                    await Scan(passiveMs, doSend);
+                }
             }
-            if (dev == null) { W("WF-1000XM5 not found among paired devices."); return 2; }
-
-            ulong addr = dev.BluetoothAddress;
-            var svcRes = await dev.GetRfcommServicesAsync(BluetoothCacheMode.Uncached);
-            W($"target {dev.Name} {addr:X12} connStatus={dev.ConnectionStatus} services={svcRes.Services.Count}");
-
-            foreach (var svc in svcRes.Services)
+            finally
             {
-                var uuid = svc.ServiceId.Uuid;
-                if (only != null && !uuid.ToString().Contains(only, StringComparison.OrdinalIgnoreCase)) continue;
-
-                uint channel = 0;
-                try
-                {
-                    var attrs = await svc.GetSdpRawAttributesAsync(BluetoothCacheMode.Uncached);
-                    if (attrs.TryGetValue(0x0004, out var buf))
-                    {
-                        var bytes = new byte[buf.Length];
-                        Windows.Storage.Streams.DataReader.FromBuffer(buf).ReadBytes(bytes);
-                        for (int i = 0; i < bytes.Length - 1; i++)
-                            if (bytes[i] == 0x08) { channel = bytes[i + 1]; break; }
-                    }
-                }
-                catch { }
-
-                W($"\n--- {uuid}  ch={(channel == 0 ? "?" : channel.ToString())} ---");
-                IntPtr s = ConnectByGuid(addr, uuid);
-                if (s == (IntPtr)(-1))
-                {
-                    W("  guid-connect failed, trying raw channel...");
-                    s = ConnectByChannel(addr, channel);
-                }
-                if (s == (IntPtr)(-1)) continue;
-
-                W("  CONNECTED");
-                Listen(s, passiveMs);
-                if (doSend) SendProbe(s);
-                closesocket(s);
+                try { File.WriteAllText(outPath, Log.ToString()); Console.WriteLine("\nlog: " + outPath); } catch { }
             }
-
-            try { File.WriteAllText(Path.Combine(AppContext.BaseDirectory, $"sonyprobe-{DateTime.Now:yyyyMMdd-HHmmss}.log"), Log.ToString()); } catch { }
-            WSACleanup();
             return 0;
         }
 
-        private static IntPtr ConnectByGuid(ulong addr, Guid uuid)
-            => ConnectCore(addr, uuid, 0, "guid");
-
-        private static IntPtr ConnectByChannel(ulong addr, uint channel)
-            => channel == 0 ? (IntPtr)(-1) : ConnectCore(addr, Guid.Empty, channel, $"ch{channel}");
-
-        private static IntPtr ConnectCore(ulong addr, Guid uuid, uint port, string label)
+        private static async Task<BluetoothDevice> FindDevice()
         {
-            IntPtr s = socket(AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM);
-            if (s == (IntPtr)(-1)) { W($"  socket() failed wsa={WSAGetLastError()}"); return s; }
-
-            var sa = new SOCKADDR_BTH { addressFamily = AF_BTH, btAddr = addr, serviceClassId = uuid, port = port };
-            int len = Marshal.SizeOf<SOCKADDR_BTH>();
-            IntPtr p = Marshal.AllocHGlobal(len);
-            Marshal.StructureToPtr(sa, p, false);
-            int rc = connect(s, p, len);
-            int err = WSAGetLastError();
-            Marshal.FreeHGlobal(p);
-            if (rc != 0)
+            foreach (var info in await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true)))
             {
-                W($"  [{label}] connect failed wsa={err} ({DescribeWsa(err)})");
-                closesocket(s);
-                return (IntPtr)(-1);
+                BluetoothDevice d = null;
+                try { d = await BluetoothDevice.FromIdAsync(info.Id); } catch { }
+                if (d?.Name != null && d.Name.Contains("WF-1000", StringComparison.OrdinalIgnoreCase)) return d;
             }
-            return s;
+            return null;
         }
 
-        private static int WaitReadable(IntPtr s, int micros)
+        private static async Task<uint> ChannelOf(RfcommDeviceService svc)
         {
-            var tmo = new TIMEVAL { tv_sec = 0, tv_usec = micros };
-            IntPtr set = Marshal.AllocHGlobal(8 + 8 * 64);
             try
             {
-                Marshal.WriteInt32(set, 1);
-                Marshal.WriteIntPtr(set, 4, s);
-                return select(0, set, IntPtr.Zero, IntPtr.Zero, ref tmo);
+                var attrs = await svc.GetSdpRawAttributesAsync(BluetoothCacheMode.Uncached);
+                if (attrs.TryGetValue(0x0004, out var buf))
+                {
+                    var bytes = new byte[buf.Length];
+                    DataReader.FromBuffer(buf).ReadBytes(bytes);
+                    for (int i = 0; i < bytes.Length - 1; i++)
+                        if (bytes[i] == 0x08) return bytes[i + 1];
+                }
             }
-            finally { Marshal.FreeHGlobal(set); }
+            catch { }
+            return 0;
         }
 
-        private static void Listen(IntPtr s, int ms)
+        private static async Task<StreamSocket> Open(RfcommDeviceService svc, int timeoutMs = 6000)
         {
-            var buf = new byte[2048];
+            var socket = new StreamSocket();
+            var task = socket.ConnectAsync(svc.ConnectionHostName, svc.ConnectionServiceName,
+                                           SocketProtectionLevel.BluetoothEncryptionWithAuthentication).AsTask();
+            if (await Task.WhenAny(task, Task.Delay(timeoutMs)) != task)
+            {
+                socket.Dispose();
+                throw new TimeoutException("connect timeout");
+            }
+            await task;
+            return socket;
+        }
+
+        // ---------------------------------------------------------------- scan
+        private static async Task Scan(int passiveMs, bool doSend)
+        {
+            W($"=== SonyLinkProbe scan {DateTime.Now:u} passive={passiveMs}ms send={doSend} ===");
+            var dev = await FindDevice();
+            if (dev == null) { W("WF-1000XM5 not found among paired devices."); return; }
+
+            W($"target {dev.Name} {dev.BluetoothAddress:X12} connStatus={dev.ConnectionStatus}");
+            var services = await dev.GetRfcommServicesAsync(BluetoothCacheMode.Uncached);
+            W($"SDP services: {services.Services.Count}");
+
+            foreach (var svc in services.Services)
+            {
+                var uuid = svc.ServiceId.Uuid;
+                uint ch = await ChannelOf(svc);
+                W($"\n--- {uuid} ch={(ch == 0 ? "?" : ch.ToString())} ---");
+
+                StreamSocket socket;
+                try { socket = await Open(svc); }
+                catch (Exception ex) { W($"  connect failed: 0x{ex.HResult:X8} {Short(ex)}"); continue; }
+                W("  CONNECTED");
+
+                var tally = new Tally();
+                try { await ReadFor(socket, passiveMs, tally); }
+                catch (Exception ex) { W("  io: " + Short(ex)); }
+                socket.Dispose();
+                tally.Report();
+
+                if (!doSend) continue;
+
+                // fresh connection for the transmit test (a cancelled read aborts the socket)
+                try { socket = await Open(svc); }
+                catch (Exception ex) { W($"  re-connect failed: 0x{ex.HResult:X8} {Short(ex)}"); continue; }
+                try { await SendProbe(socket); } catch (Exception ex) { W("  tx/io: " + Short(ex)); }
+                socket.Dispose();
+            }
+        }
+
+        // --------------------------------------------------------------- watch
+        private static async Task Watch(int seconds, string which)
+        {
+            W($"=== SonyLinkProbe watch {DateTime.Now:u} {seconds}s target={which} ===");
+            var dev = await FindDevice();
+            if (dev == null) { W("WF-1000XM5 not found."); return; }
+
+            var services = await dev.GetRfcommServicesAsync(BluetoothCacheMode.Uncached);
+            var svc = services.Services.FirstOrDefault(s =>
+                s.ServiceId.Uuid.ToString().Contains(which, StringComparison.OrdinalIgnoreCase));
+            if (svc == null)
+            {
+                foreach (var s in services.Services)
+                    if (await ChannelOf(s) == (uint.TryParse(which, out uint c) ? c : 0)) { svc = s; break; }
+            }
+            if (svc == null) { W($"no service matching '{which}'"); return; }
+
+            uint ch = await ChannelOf(svc);
+            W($"service {svc.ServiceId.Uuid} ch={ch}");
+            StreamSocket socket;
+            try { socket = await Open(svc); } catch (Exception ex) { W($"  connect failed: 0x{ex.HResult:X8} {Short(ex)}"); return; }
+
+            var tally = new Tally();
+            W("  connected, recording…");
+            try { await ReadFor(socket, seconds * 1000, tally); }
+            catch (Exception ex) { W("  io: " + Short(ex)); }
+            socket.Dispose();
+            tally.Report();
+        }
+
+        // ---------------------------------------------------------------- read
+        private static async Task ReadFor(StreamSocket socket, int ms, Tally tally)
+        {
+            var reader = new DataReader(socket.InputStream) { InputStreamOptions = InputStreamOptions.Partial };
+            var buffer = new List<byte>(8192);
             var sw = Stopwatch.StartNew();
-            int frames = 0;
+            var lastData = 0L;
+
+            // Exactly one LoadAsync may be in flight: a second one invalidates the first.
+            var pending = reader.LoadAsync(2048).AsTask();
             while (sw.ElapsedMilliseconds < ms)
             {
-                if (WaitReadable(s, 300_000) <= 0) break;
-                int n = recv(s, buf, buf.Length, 0);
-                if (n <= 0) { W($"  recv closed n={n} wsa={WSAGetLastError()}"); return; }
-                frames++;
-                W($"  [rx{frames}] {n}B {Hex(buf, n)}");
-                if (frames > 40) break;
+                if (await Task.WhenAny(pending, Task.Delay(300)) != pending)
+                {
+                    if (sw.ElapsedMilliseconds > 1000 && sw.ElapsedMilliseconds - lastData > 3000) return;
+                    continue;
+                }
+
+                uint n;
+                try { n = await pending; }
+                catch (Exception ex) { W("  load error: " + Short(ex)); return; }
+                if (n == 0) return;
+
+                var chunk = new byte[n];
+                reader.ReadBytes(chunk);
+                lastData = sw.ElapsedMilliseconds;
+                tally.Feed(chunk, sw.ElapsedMilliseconds, buffer);
+                pending = reader.LoadAsync(2048).AsTask();
             }
-            if (frames == 0) W("  (silent)");
         }
 
-        private static void SendProbe(IntPtr s)
+        private static async Task SendProbe(StreamSocket socket)
         {
-            // <0x3E> escaped(<type=12 DATA_MDR><seq=0><BE32 len=1><0x00><sum>) <0x3C>
-            var body = new List<byte> { 12, 0, 0, 0, 0, 1, 0x00 };
-            byte sum = 0; foreach (var b in body) sum += b;
-            body.Add(sum);
-            var framed = new List<byte> { 0x3E };
-            foreach (var b in body)
-            {
-                if (b == 0x3C || b == 0x3D || b == 0x3E) { framed.Add(0x3D); framed.Add((byte)(b - 16)); }
-                else framed.Add(b);
-            }
-            framed.Add(0x3C);
-            var bytes = framed.ToArray();
+            // MDR-v1-shaped probe: <0x3E> 0C 00 00 00 00 01 00 0D <0x3C>
+            var bytes = new byte[] { 0x3E, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x0D, 0x3C };
             W($"  [tx] {Hex(bytes, bytes.Length)}");
-            int sent = send(s, bytes, bytes.Length, 0);
-            W($"  send={sent} wsa={WSAGetLastError()}");
+            var stream = socket.OutputStream.AsStreamForWrite();
+            await stream.WriteAsync(bytes, 0, bytes.Length);
+            await stream.FlushAsync();
 
-            var buf = new byte[2048];
+            var reader = new DataReader(socket.InputStream) { InputStreamOptions = InputStreamOptions.Partial };
             var sw = Stopwatch.StartNew();
             int replies = 0;
-            while (sw.ElapsedMilliseconds < 2000)
+            while (sw.ElapsedMilliseconds < 2500)
             {
-                if (WaitReadable(s, 300_000) <= 0) break;
-                int n = recv(s, buf, buf.Length, 0);
-                if (n <= 0) break;
+                var load = reader.LoadAsync(2048).AsTask();
+                if (await Task.WhenAny(load, Task.Delay(400)) != load) break;
+                uint n;
+                try { n = await load; } catch { break; }
+                if (n == 0) break;
+                var buf = new byte[n];
+                reader.ReadBytes(buf);
                 replies++;
-                W($"  [rx-after-tx{replies}] {n}B {Hex(buf, n)}");
+                W($"  [rx-after-tx{replies}] {n}B {Hex(buf, (int)n)}");
             }
             if (replies == 0) W("  (no reply to probe)");
         }
 
-        private static string Hex(byte[] b, int n) => BitConverter.ToString(b, 0, Math.Min(n, 96)).Replace("-", " ");
-
-        private static string DescribeWsa(int e) => e switch
+        // --------------------------------------------------------------- utils
+        private sealed class Tally
         {
-            10049 => "WSAEADDRNOTAVAIL",
-            10060 => "WSAETIMEDOUT",
-            10061 => "WSAECONNREFUSED",
-            10065 => "WSAEHOSTUNREACH",
-            10050 => "WSAENETDOWN",
-            10051 => "WSAENETUNREACH",
-            10022 => "WSAEINVAL",
-            _ => "other"
-        };
+            private readonly List<byte> _buffer = new List<byte>(8192);
+            private readonly Dictionary<byte, TypeStat> _stats = new Dictionary<byte, TypeStat>();
+            private long _rawBytes;
+            private readonly List<byte> _rawHex = new List<byte>(512);
+
+            public void Feed(byte[] chunk, long tMs, List<byte> _)
+            {
+                _rawBytes += chunk.Length;
+                if (_rawHex.Count < 256) _rawHex.AddRange(chunk.Take(256 - _rawHex.Count));
+                _buffer.AddRange(chunk);
+                while (TryExtract(_buffer, out byte type, out byte seq, out byte[] payload))
+                {
+                    if (!_stats.TryGetValue(type, out var st)) { st = new TypeStat(type); _stats[type] = st; }
+                    st.Add(seq, payload, tMs);
+                }
+            }
+
+            public void Report()
+            {
+                W($"  raw bytes: {_rawBytes}");
+                if (_rawBytes > 0)
+                    W($"  raw hex  : {BitConverter.ToString(_rawHex.ToArray()).Replace("-", " ")}");
+                if (_stats.Count == 0) { W("  (no MDR-framed messages decoded)"); return; }
+                foreach (var kv in _stats.Values.OrderBy(s => s.Type))
+                {
+                    double rate = kv.SpanSeconds > 0 ? kv.Count / kv.SpanSeconds : 0;
+                    W($"  type={kv.Type,3} frames={kv.Count,5} rate={rate,6:F1}Hz distinct={kv.Distinct,4} " +
+                      $"len={kv.MinLen}..{kv.MaxLen} first={kv.FirstHex}");
+                }
+            }
+
+            private static bool TryExtract(List<byte> buffer, out byte type, out byte seq, out byte[] payload)
+            {
+                type = 0; seq = 0; payload = null;
+                int start = buffer.IndexOf(0x3E);
+                if (start < 0) { buffer.Clear(); return false; }
+                if (start > 0) buffer.RemoveRange(0, start);
+                int end = buffer.IndexOf(0x3C, 1);
+                if (end < 0) { if (buffer.Count > 8192) buffer.Clear(); return false; }
+
+                var raw = buffer.GetRange(1, end - 1).ToArray();
+                buffer.RemoveRange(0, end + 1);
+
+                var body = new List<byte>(raw.Length);
+                for (int i = 0; i < raw.Length; i++)
+                {
+                    if (raw[i] == 0x3D)
+                    {
+                        if (i + 1 >= raw.Length) return false;
+                        body.Add((byte)(raw[i + 1] + 0x10)); i++;
+                    }
+                    else body.Add(raw[i]);
+                }
+                if (body.Count < 7) return false;
+                byte sum = 0; for (int i = 0; i < body.Count - 1; i++) sum += body[i];
+                if (sum != body[body.Count - 1]) return false;
+                type = body[0]; seq = body[1];
+                int len = (body[2] << 24) | (body[3] << 16) | (body[4] << 8) | body[5];
+                if (len < 0 || len > body.Count - 7) return false;
+                payload = body.GetRange(6, len).ToArray();
+                return true;
+            }
+
+            private sealed class TypeStat
+            {
+                public readonly byte Type;
+                public int Count;
+                public int Distinct;
+                public int MinLen = int.MaxValue, MaxLen;
+                public string FirstHex = "";
+                public double SpanSeconds;
+                private long _firstT = -1, _lastT;
+                private readonly HashSet<string> _seen = new HashSet<string>();
+
+                public TypeStat(byte type) { Type = type; }
+
+                public void Add(byte seq, byte[] payload, long tMs)
+                {
+                    Count++;
+                    if (_firstT < 0) { _firstT = tMs; FirstHex = Hex(payload, Math.Min(payload.Length, 48)); }
+                    _lastT = tMs;
+                    SpanSeconds = Math.Max(0.001, (_lastT - _firstT) / 1000.0);
+                    MinLen = Math.Min(MinLen, payload.Length);
+                    MaxLen = Math.Max(MaxLen, payload.Length);
+                    if (_seen.Count < 256) if (_seen.Add(Convert.ToBase64String(payload))) Distinct++;
+                }
+            }
+        }
+
+        private static string Hex(byte[] b, int n) => BitConverter.ToString(b, 0, Math.Min(n, b.Length)).Replace("-", " ");
+
+        private static string Short(Exception ex)
+        {
+            var m = ex.Message.Replace("\r", " ").Replace("\n", " ").Trim();
+            return m.Length > 120 ? m.Substring(0, 120) : m;
+        }
     }
 }
+
+
