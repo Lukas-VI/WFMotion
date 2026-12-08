@@ -10,7 +10,7 @@
 > - ❌ 还没拿到：闲置状态下**没有高频姿态流**，头追极可能是"订阅式"，需要 Sound Connect 发出的使能命令 → E2 手机抓包。
 > - ✅ 管线本体可用：`synthetic` 与 `udp` 数据源已验证能驱动 OpenTrack 协议；`sony` 数据源已完成连接与帧落盘，`TryDecodePose()` 等待抓包结果填入。
 >
-> 技术判断见 **[docs/FEASIBILITY.md](docs/FEASIBILITY.md)**，架构见 **[docs/DESIGN.md](docs/DESIGN.md)**。
+> 技术判断见 **[docs/FEASIBILITY.md](docs/FEASIBILITY.md)**，架构见 **[docs/DESIGN.md](docs/DESIGN.md)**，手机抓包步骤见 **[docs/CAPTURE-GUIDE.md](docs/CAPTURE-GUIDE.md)**。
 
 ---
 
@@ -64,6 +64,7 @@ src/WFMotion/           主程序（姿态管线、回中热键、双协议输�
   Hotkey.cs
 tools/BtProbe           SDP / BLE 侦察（证据采集）
 tools/SonyLinkProbe     scan/watch 两种模式：逐通道连接、按通道长时间观察帧率
+tools/extract_btsnoop.ps1 从手机「错误报告」zip 里取出 btsnoop_hci.log
 tools/analyze_btsnoop.py 解析手机 HCI snoop 日志，按 DLCI 排帧率，找出姿态流
 tools/make_test_btsnoop.py 生成合成日志，自测上面的解析器
 ```
@@ -82,4 +83,5 @@ tools/make_test_btsnoop.py 生成合成日志，自测上面的解析器
 ## 免责声明
 
 Sony、WF-1000XM5 是 Sony Group Corporation 的商标。本项目为独立的开源传感器工具，与 Sony 无任何关联、未获其背书。仅做本机已配对设备的被动读取，不修改耳机固件或设置。
+
 
